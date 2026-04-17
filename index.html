@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>México Travel</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Hiragino Kaku Gothic ProN','Hiragino Sans','Noto Sans JP',sans-serif; background: #F3F4F6; }
+@keyframes slide { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes toast { from { transform: translateX(110%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shake { 0%,100%{transform:translateX(0)} 20%,60%{transform:translateX(-8px)} 40%,80%{transform:translateX(8px)} }
+@keyframes fadeIn { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:none} }
+input:focus, select:focus, textarea:focus { border-color: #2AABA8 !important; outline: none; }
+textarea { resize: vertical; min-height: 80px; }
+select option { background: #fff; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const GAS_URL = "https://script.google.com/macros/s/AKfycbwdoq69qUfmLENm5EmbqLwLlGHPUWSrw-a5QcRGr9omJMZinhsdhfuSlnGPHB0qE2uutw/exec";
+const SK_TASKS = "mexico-tasks-v12";
+const SK_DONE  = "mexico-done-v12";
+const TODAY = new Date();
+const THIS_MONTH = `${TODAY.getFullYear()}-${String(TODAY.getMonth()+1).padStart(2,"0")}`;
+const NEXT_MONTH = (() => { const d = new Date(TODAY); d.setMonth(d.getMonth()+1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; })();
+const MONTH_LABEL = (ym) => { const [y,m] = ym.split("-"); return `${y}年${parseInt(m)}月`; };
+const MONTHS       = ["2026-04","2026-05","2026-06","2026-07","2026-08"];
+const MONTH_LABELS = ["4月","5月","6月","7月","8月"];
+const CATS         = ["すべて","書類・手続き","健康・医療","保険・お金","引越し・荷物","赴任支援制度","現地準備"];
+const ASSIGNEES    = ["共同","夫","妻"];
+const PRIORITIES   = ["高","中","低"];
+const CAT_EMOJI    = {"書類・手続き":"📄","健康・医療":"💊","保険・お金":"💰","引越し・荷物":"🧳","赴任支援制度":"🏢","現地準備":"📍"};
+const SOURCE_LABEL = {company:"🏢",personal:"🏠"};
+const TEAL="#2AABA8",PINK="#E8006A",TEAL_L="#E8F7F7",PINK_L="#FFE6F2",YELLOW="#F5C400",YELLOW_L="#FFFBE6",GRAY="#6B7280",GRAY_L="#F3F4F6",GRAY_M="#E5E7EB",BLACK="#111827",WHITE="#FFFFFF";
+const CAT_COLORS={"書類・手続き":TEAL,"健康・医療":PINK,"保険・お金":TEAL,"引越し・荷物":PINK,"赴任支援制度":TEAL,"現地準備":PINK};
+const PRI_CLR={高:PINK,中:TEAL,低:GRAY};
+const PRI_BG={高:PINK_L,中:TEAL_L,低:GRAY_L};
+const A_CLR={共同:"#111827",夫:TEAL,妻:PINK};
+const A_EMOJI={共同:"👫",夫:"👨",妻:"👩"};
+const monthIndex=(ym)=>MONTHS.indexOf(ym);
+const APP_PASSWORD="kiseki586";
+const AUTH_KEY="mexico_auth";
+
+const DEFAULT_PENDING=[
+  {id:"p1",type:"確認事項",assignee:"夫",priority:"高",title:"帯同時のこはるちゃんの住民票の扱い",detail:"残せるか / 一時帰国時に再登録が必要か"},
+  {id:"p2",type:"確認事項",assignee:"夫",priority:"高",title:"一時帰国時にマイナンバーで受診できるか",detail:"日本の医療機関でマイナンバーカードを使って受診できるか"},
+  {id:"p3",type:"現地確認",assignee:"夫",priority:"中",title:"メキシコでの婦人科医療機関の場所",detail:"現地で確認・リストアップ"},
+  {id:"p4",type:"現地確認",assignee:"夫",priority:"中",title:"メキシコでの甲状腺専門医療機関の場所",detail:"現地で確認・リストアップ"},
+  {id:"p5",type:"話し合い",assignee:"夫",priority:"中",title:"体調悪化時の早期一時帰国サポート",detail:"晴香さんの体調が悪化した際、早期一時帰国のサポートが可能か夫婦で話し合い"},
+];
+
+function App() {
+  const [tasks,setTasks]=React.useState([]);
+  const [done,setDone]=React.useState([]);
+  const [authed,setAuthed]=React.useState(()=>sessionStorage.getItem(AUTH_KEY)==="1");
+  const [pwInput,setPwInput]=React.useState("");
+  const [pwError,setPwError]=React.useState(false);
+  const [showPw,setShowPw]=React.useState(false);
+  const [page,setPage]=React.useState("home");
+  const [person,setPerson]=React.useState("妻");
+  const [ganttCat,setGanttCat]=React.useState("すべて");
+  const [srcFilter,setSrcFilter]=React.useState("すべて");
+  const [selTask,setSelTask]=React.useState(null);
+  const [report,setReport]=React.useState({taskId:"",comment:"",completedBy:"妻",evidence:""});
+  const [newTask,setNewTask]=React.useState({title:"",cat:"書類・手続き",assignee:"共同",priority:"中",source:"personal",due:"",ganttStart:"",ganttEnd:"",memo:""});
+  const [toast,setToast]=React.useState(null);
+  const [syncing,setSyncing]=React.useState(false);
+  const [syncStatus,setSyncStatus]=React.useState("idle");
+  const [resolved,setResolved]=React.useState(()=>{try{return JSON.parse(localStorage.getItem("pending_resolved")||"[]");}catch{return [];}});
+  const [customItems,setCustomItems]=React.useState(()=>{try{return JSON.parse(localStorage.getItem("pending_custom")||"[]");}catch{return [];}});
+  const [selPending,setSelPending]=React.useState(null);
+  const [editMode,setEditMode]=React.useState(false);
+  const [editForm,setEditForm]=React.useState({});
+  const [showAddForm,setShowAddForm]=React.useState(false);
+  const [newPending,setNewPending]=React.useState({title:"",type:"確認事項",assignee:"夫",priority:"高",detail:""});
+  const [answers,setAnswers]=React.useState(()=>{try{return JSON.parse(localStorage.getItem("pending_answers")||"{}");}catch{return {};}});
+  const [ansInput,setAnsInput]=React.useState({});
+
+  const handleLogin=()=>{
+    if(pwInput===APP_PASSWORD){sessionStorage.setItem(AUTH_KEY,"1");setAuthed(true);setPwError(false);}
+    else{setPwError(true);setPwInput("");}
+  };
+
+  React.useEffect(()=>{
+    if(!authed)return;
+    const load=async()=>{
+      setSyncStatus("loading");
+      try{
+        const res=await fetch(GAS_URL+"?v="+Date.now(),{redirect:"follow"});
+        const data=await res.json();
+        if(data.tasks&&Array.isArray(data.tasks)){
+          const t=data.tasks.map(x=>({...x,id:isNaN(x.id)?x.id:Number(x.id)}));
+          const d=(data.done||[]).map(x=>({...x,id:isNaN(x.id)?x.id:Number(x.id)}));
+          setTasks(t);setDone(d);
+          localStorage.setItem(SK_TASKS,JSON.stringify(t));
+          localStorage.setItem(SK_DONE,JSON.stringify(d));
+          setSyncStatus("ok");
+        }else throw new Error("データ形式エラー");
+      }catch(e){
+        const t=localStorage.getItem(SK_TASKS);
+        const d=localStorage.getItem(SK_DONE);
+        setTasks(t?JSON.parse(t):[]);
+        setDone(d?JSON.parse(d):[]);
+        setSyncStatus("error");
+      }
+    };
+    load();
+  },[authed]);
+
+  const saveTasks=t=>{setTasks(t);localStorage.setItem(SK_TASKS,JSON.stringify(t));};
+  const saveDone=d=>{setDone(d);localStorage.setItem(SK_DONE,JSON.stringify(d));};
+  const showToast=(msg,type="ok")=>{setToast({msg,type});setTimeout(()=>setToast(null),3500);};
+  const postToGAS=async(payload)=>{
+    try{
+      await fetch(GAS_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload),redirect:"follow"});
+    }catch(e){console.warn("GAS POST失敗",e);}
+  };
+
+  const progress=tasks.length+done.length>0?Math.round(done.length/(tasks.length+done.length)*100):0;
+  const myTasks=p=>tasks.filter(t=>t.assignee===p||t.assignee==="共同");
+  const thisMonthTask=p=>myTasks(p).filter(t=>t.due===THIS_MONTH);
+  const nextMonthTask=p=>myTasks(p).filter(t=>t.due===NEXT_MONTH);
+  const applySourceFilter=list=>{
+    if(srcFilter==="🏢 会社PDF")return list.filter(t=>t.source==="company");
+    if(srcFilter==="🏠 個人追加")return list.filter(t=>t.source==="personal");
+    return list;
+  };
+
+  const submitReport=async()=>{
+    if(!report.taskId){showToast("タスクを選択してください","err");return;}
+    const task=tasks.find(t=>t.id===Number(report.taskId));
+    if(!task)return;
+    const entry={...task,completedAt:new Date().toISOString(),completedBy:report.completedBy,comment:report.comment,evidence:report.evidence};
+    saveTasks(tasks.filter(t=>t.id!==task.id));
+    saveDone([...done,entry]);
+    setSyncing(true);
+    await postToGAS({type:"complete",...entry});
+    setSyncing(false);
+    showToast(`「${task.title}」完了！✓`);
+    setReport({taskId:"",comment:"",completedBy:"妻",evidence:""});
+    setPage("home");
+  };
+
+  const addTask=async()=>{
+    if(!newTask.title||!newTask.due){showToast("タイトルと期限を入力してください","err");return;}
+    const t={...newTask,id:Date.now()};
+    saveTasks([...tasks,t]);
+    await postToGAS({type:"add",...t});
+    showToast("タスクを追加しました！");
+    setNewTask({title:"",cat:"書類・手続き",assignee:"共同",priority:"中",source:"personal",due:"",ganttStart:"",ganttEnd:"",memo:"",ref:""});
+    setPage("home");
+  };
+
+  const inp={background:WHITE,border:`1.5px solid ${GRAY_M}`,color:BLACK,padding:"11px 14px",fontSize:14,width:"100%",outline:"none",borderRadius:10,fontFamily:"inherit",fontWeight:500};
+  const sel={...inp,cursor:"pointer"};
+
+  const SourceBadge=({source})=>(
+    <span style={{fontSize:11,padding:"2px 8px",borderRadius:6,fontWeight:700,background:source==="company"?TEAL_L:PINK_L,color:source==="company"?TEAL:PINK,border:`1px solid ${source==="company"?TEAL:PINK}44`}}>
+      {SOURCE_LABEL[source]} {source==="company"?"会社PDF":"個人追加"}
+    </span>
+  );
+
+  const TaskCard=({task,dim=false})=>{
+    const borderColor=dim?GRAY_M:task.source==="company"?TEAL:PINK;
+    return(
+      <div onClick={()=>!dim&&setSelTask(task)} style={{background:WHITE,borderRadius:8,border:`1px solid ${GRAY_M}`,borderLeft:`3px solid ${borderColor}`,padding:"7px 10px",marginBottom:5,opacity:dim?0.5:1,cursor:dim?"default":"pointer"}}>
+        <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:3,flexWrap:"wrap"}}>
+          <span style={{fontSize:12}}>{CAT_EMOJI[task.cat]}</span>
+          <SourceBadge source={task.source||"company"}/>
+          <span style={{fontSize:10,padding:"1px 6px",borderRadius:5,background:dim?GRAY_L:A_CLR[task.assignee]==="#111827"?GRAY_L:`${A_CLR[task.assignee]}18`,color:A_CLR[task.assignee]==="#111827"?GRAY:A_CLR[task.assignee],fontWeight:700}}>{A_EMOJI[task.assignee]} {task.assignee}</span>
+          <span style={{fontSize:10,padding:"1px 6px",borderRadius:5,background:dim?GRAY_L:PRI_BG[task.priority],color:dim?GRAY:PRI_CLR[task.priority],fontWeight:700}}>{task.priority}優先</span>
+          {task.optional&&<span style={{fontSize:10,padding:"1px 6px",borderRadius:5,background:"#FFF8E6",color:"#B07800",fontWeight:700}}>任意</span>}
+          <span style={{marginLeft:"auto",fontSize:10,color:GRAY}}>{MONTH_LABEL(task.due)}</span>
+        </div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:6}}>
+          <span style={{fontSize:12,fontWeight:700,color:BLACK,lineHeight:1.35}}>{task.title}</span>
+          {!dim&&<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={GRAY} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6"/></svg>}
+        </div>
+      </div>
+    );
+  };
+
+  const NavBtn=({id,icon,label})=>{
+    const active=page===id;
+    const ac=["home","add"].includes(id)?PINK:TEAL;
+    return(
+      <button onClick={()=>setPage(id)} style={{flex:1,background:"none",border:"none",padding:"10px 4px 6px",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:3,position:"relative"}}>
+        <span style={{fontSize:22,opacity:active?1:0.4}}>{icon}</span>
+        <span style={{fontSize:9,color:active?ac:GRAY,fontWeight:active?700:500}}>{label}</span>
+        {active&&<div style={{position:"absolute",bottom:0,left:"50%",transform:"translateX(-50%)",width:20,height:2.5,background:ac,borderRadius:2}}/>}
+      </button>
+    );
+  };
+
+  const SourceFilter=()=>{
+    const tabs=[{key:"すべて",label:"すべて",icon:null,c:BLACK},{key:"🏢 会社PDF",label:"会社PDF",icon:"🏢",c:TEAL},{key:"🏠 個人追加",label:"個人追加",icon:"🏠",c:PINK}];
+    return(
+      <div style={{display:"flex",gap:0,marginBottom:0}}>
+        {tabs.map((t,i)=>{
+          const active=srcFilter===t.key;
+          return(<button key={t.key} onClick={()=>setSrcFilter(t.key)} style={{fontSize:11,fontWeight:active?700:500,padding:"6px 14px",background:active?WHITE:GRAY_L,color:active?t.c:GRAY,border:`1px solid ${GRAY_M}`,borderBottom:active?"1px solid "+WHITE:"none",borderRadius:i===0?"8px 0 0 0":i===tabs.length-1?"0 8px 0 0":"0",cursor:"pointer",marginBottom:"-1px",position:"relative",zIndex:active?2:1,display:"flex",alignItems:"center",gap:4,boxShadow:active?"0 -2px 0 0 "+t.c+" inset":"none"}}>
+            {t.icon&&<span style={{fontSize:12}}>{t.icon}</span>}{t.label}
+          </button>);
+        })}
+      </div>
+    );
+  };
+
+  const GanttView=()=>{
+    const all=[...tasks,...done.map(d=>({...d,_done:true}))];
+    const filtered=applySourceFilter(ganttCat==="すべて"?all:all.filter(t=>t.cat===ganttCat));
+    return(
+      <div>
+        <SourceFilter/>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16,marginTop:8}}>
+          {CATS.map(c=>{
+            const cc=c==="すべて"?BLACK:CAT_COLORS[c];
+            const active=ganttCat===c;
+            return(<button key={c} onClick={()=>setGanttCat(c)} style={{fontSize:12,padding:"5px 14px",borderRadius:8,cursor:"pointer",fontWeight:active?700:500,border:`1.5px solid ${active?cc:GRAY_M}`,background:active?cc:WHITE,color:active?WHITE:GRAY}}>
+              {c==="すべて"?"🌵 すべて":`${CAT_EMOJI[c]||""} ${c}`}
+            </button>);
+          })}
+        </div>
+        <div style={{background:WHITE,borderRadius:16,border:`1.5px solid ${GRAY_M}`,overflowX:"auto"}}>
+          <table style={{width:"100%",borderCollapse:"collapse",minWidth:520}}>
+            <thead>
+              <tr style={{background:GRAY_L}}>
+                <th style={{fontSize:11,fontWeight:700,color:GRAY,padding:"10px 12px",textAlign:"left",width:152,borderBottom:`1px solid ${GRAY_M}`}}>タスク</th>
+                <th style={{fontSize:11,fontWeight:700,color:GRAY,padding:"10px 4px",width:28,borderBottom:`1px solid ${GRAY_M}`,textAlign:"center"}}>担当</th>
+                <th style={{fontSize:11,fontWeight:700,color:GRAY,padding:"10px 4px",width:28,borderBottom:`1px solid ${GRAY_M}`,textAlign:"center"}}>優先</th>
+                {MONTHS.map((m,i)=>(
+                  <th key={m} style={{fontSize:11,fontWeight:700,padding:"8px 3px",width:52,textAlign:"center",borderBottom:`1px solid ${GRAY_M}`,color:m===THIS_MONTH?PINK:GRAY,background:m===THIS_MONTH?PINK_L:"transparent"}}>
+                    {MONTH_LABELS[i]}{m===THIS_MONTH&&<div style={{fontSize:8,color:PINK,fontWeight:700}}>NOW</div>}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((task,idx)=>{
+                const si=monthIndex(task.ganttStart||task.due);
+                const ei=monthIndex(task.ganttEnd||task.due);
+                const isDone=task._done;
+                const cc=isDone?GRAY:CAT_COLORS[task.cat]||TEAL;
+                return(
+                  <tr key={task.id} style={{background:idx%2===0?WHITE:GRAY_L,opacity:isDone?0.35:1}}>
+                    <td style={{padding:"8px 12px",borderBottom:`1px solid ${GRAY_M}`}}>
+                      <div style={{fontSize:11,color:BLACK,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:148}}>{CAT_EMOJI[task.cat]} {isDone&&"✓ "}{task.title}</div>
+                    </td>
+                    <td style={{padding:"8px 4px",textAlign:"center",borderBottom:`1px solid ${GRAY_M}`,fontSize:13}}>{A_EMOJI[task.assignee]}</td>
+                    <td style={{padding:"8px 4px",textAlign:"center",borderBottom:`1px solid ${GRAY_M}`}}>
+                      <span style={{fontSize:10,padding:"1px 5px",borderRadius:4,background:PRI_BG[task.priority],color:PRI_CLR[task.priority],fontWeight:700}}>{task.priority}</span>
+                    </td>
+                    {MONTHS.map((m,i)=>{
+                      const inRange=si>=0&&ei>=0&&i>=si&&i<=ei;
+                      const isFirst=i===si,isLast=i===ei;
+                      return(
+                        <td key={m} style={{padding:"8px 3px",borderBottom:`1px solid ${GRAY_M}`,background:m===THIS_MONTH?`${PINK_L}88`:"transparent"}}>
+                          {inRange?<div style={{height:10,background:cc,opacity:0.85,borderRadius:isFirst&&isLast?5:isFirst?"5px 0 0 5px":isLast?"0 5px 5px 0":0}}/>:<div style={{height:10,background:GRAY_M,borderRadius:5,opacity:0.5}}/>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
+  if(!authed)return(
+    <div style={{minHeight:"100vh",background:TEAL,display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <div style={{width:"100%",maxWidth:360,padding:"0 24px",animation:"fadeIn 0.4s ease"}}>
+        <div style={{textAlign:"center",marginBottom:40}}>
+          <div style={{width:72,height:72,borderRadius:20,background:"rgba(255,255,255,0.2)",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 16px"}}>
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke={WHITE} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+          </div>
+          <div style={{fontSize:24,fontWeight:700,color:WHITE}}>México Travel</div>
+          <div style={{fontSize:13,color:"rgba(255,255,255,0.7)",marginTop:6}}>夫婦専用の渡航準備アプリ</div>
+        </div>
+        <div style={{background:WHITE,borderRadius:20,padding:"28px 24px",boxShadow:"0 8px 32px rgba(0,0,0,0.15)"}}>
+          <div style={{fontSize:14,fontWeight:700,color:BLACK,marginBottom:6}}>パスワードを入力</div>
+          <div style={{fontSize:12,color:GRAY,marginBottom:20}}>ご夫婦のみアクセスできます</div>
+          <div style={{position:"relative",marginBottom:16}}>
+            <input type={showPw?"text":"password"} placeholder="パスワード" value={pwInput} onChange={e=>{setPwInput(e.target.value);setPwError(false);}} onKeyDown={e=>e.key==="Enter"&&handleLogin()} style={{width:"100%",padding:"13px 44px 13px 16px",borderRadius:12,border:`2px solid ${pwError?"#E8006A":GRAY_M}`,fontSize:16,outline:"none",color:BLACK,background:GRAY_L,animation:pwError?"shake 0.4s ease":"none"}}/>
+            <button onClick={()=>setShowPw(!showPw)} style={{position:"absolute",right:12,top:"50%",transform:"translateY(-50%)",background:"none",border:"none",cursor:"pointer",padding:4}}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={GRAY} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{showPw?<><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></>:<><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></>}</svg>
+            </button>
+          </div>
+          {pwError&&<div style={{fontSize:12,color:"#E8006A",marginBottom:12}}>パスワードが違います</div>}
+          <button onClick={handleLogin} style={{width:"100%",background:TEAL,color:WHITE,border:"none",padding:"14px",borderRadius:12,fontSize:15,fontWeight:700,cursor:"pointer"}}>ログイン</button>
+        </div>
+        <div style={{textAlign:"center",marginTop:20,fontSize:11,color:"rgba(255,255,255,0.5)"}}>2人だけの秘密のアプリ 🌵</div>
+      </div>
+    </div>
+  );
+
+  return(
+    <div style={{minHeight:"100vh",background:GRAY_L}}>
+      <div style={{background:WHITE,borderBottom:`1px solid ${GRAY_M}`,padding:"0 20px",position:"sticky",top:0,zIndex:50}}>
+        <div style={{maxWidth:860,margin:"0 auto"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 0 12px"}}>
+            <div>
+              <div style={{display:"flex",alignItems:"center",gap:6}}>
+                <span style={{fontSize:20}}>🌵</span>
+                <span style={{fontSize:18,fontWeight:700,color:BLACK}}>México</span>
+                <span style={{fontSize:18,fontWeight:700,color:TEAL}}>Travel</span>
+                <button onClick={()=>{sessionStorage.removeItem(AUTH_KEY);setAuthed(false);}} style={{marginLeft:6,background:"none",border:`1px solid ${GRAY_M}`,borderRadius:6,padding:"2px 8px",fontSize:10,color:GRAY,cursor:"pointer"}}>ログアウト</button>
+              </div>
+              <div style={{fontSize:11,color:GRAY,marginTop:2,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                <span>2026年7月末 渡航予定 · 生後8ヶ月</span>
+                {syncStatus==="loading"&&<span style={{fontSize:10,color:TEAL,display:"flex",alignItems:"center",gap:3}}><div style={{width:8,height:8,border:`1.5px solid ${TEAL}`,borderTop:"1.5px solid transparent",borderRadius:"50%",animation:"spin 0.8s linear infinite"}}/> 同期中</span>}
+                {syncStatus==="ok"&&<span style={{fontSize:10,color:TEAL,fontWeight:700}}>✓ スプレッドシート連携済</span>}
+                {syncStatus==="error"&&<span style={{fontSize:10,color:"#E88"}}>⚠ オフライン</span>}
+              </div>
+            </div>
+            <div style={{textAlign:"right"}}>
+              <button onClick={async()=>{
+                setSyncStatus("loading");
+                try{
+                  const res=await fetch(GAS_URL+"?v="+Date.now(),{redirect:"follow"});
+                  const data=await res.json();
+                  if(data.tasks){
+                    const t=data.tasks.map(x=>({...x,id:isNaN(x.id)?x.id:Number(x.id)}));
+                    const d=(data.done||[]).map(x=>({...x,id:isNaN(x.id)?x.id:Number(x.id)}));
+                    setTasks(t);setDone(d);
+                    localStorage.setItem(SK_TASKS,JSON.stringify(t));
+                    localStorage.setItem(SK_DONE,JSON.stringify(d));
+                    setSyncStatus("ok");
+                    showToast("最新データを取得しました");
+                  }
+                }catch(e){setSyncStatus("error");showToast("同期に失敗しました","err");}
+              }} style={{background:"none",border:`1px solid ${GRAY_M}`,borderRadius:6,padding:"3px 8px",fontSize:10,color:GRAY,cursor:"pointer",marginBottom:6,display:"flex",alignItems:"center",gap:4,marginLeft:"auto"}}>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={GRAY} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>更新
+              </button>
+              <div style={{fontSize:11,color:GRAY,marginBottom:4}}>{done.length}/{tasks.length+done.length} 完了</div>
+              <div style={{width:100,height:6,background:GRAY_M,borderRadius:3,overflow:"hidden"}}>
+                <div style={{height:6,width:`${progress}%`,background:`linear-gradient(90deg,${TEAL},${PINK})`,borderRadius:3,transition:"width 0.8s"}}/>
+              </div>
+              <div style={{fontSize:12,color:BLACK,fontWeight:700,marginTop:4}}>{progress}%</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{maxWidth:860,margin:"0 auto",padding:"20px 16px 100px"}}>
+
+        {page==="home"&&(
+          <div style={{animation:"slide 0.25s ease"}}>
+            {(()=>{
+              const overriddenIds=new Set(customItems.map(c=>c.id));
+              const PRI_ORDER={高:0,中:1,低:2};
+              const PENDING=[...DEFAULT_PENDING.filter(d=>!overriddenIds.has(d.id)),...customItems].sort((a,b)=>(PRI_ORDER[a.priority]??1)-(PRI_ORDER[b.priority]??1));
+              const saveResolved=(ids)=>{setResolved(ids);localStorage.setItem("pending_resolved",JSON.stringify(ids));};
+              const saveCustom=(items)=>{setCustomItems(items);localStorage.setItem("pending_custom",JSON.stringify(items));};
+              const unresolved=PENDING.filter(p=>!resolved.includes(p.id));
+              const addPending=()=>{
+                if(!newPending.title)return;
+                const item={...newPending,id:"pc_"+Date.now()};
+                saveCustom([...customItems,item]);
+                setNewPending({title:"",type:"確認事項",assignee:"夫",priority:"高",detail:""});
+                setShowAddForm(false);
+              };
+              const fInpS={background:GRAY_L,border:`1.5px solid ${GRAY_M}`,color:BLACK,padding:"9px 12px",fontSize:13,width:"100%",outline:"none",borderRadius:8,fontFamily:"inherit"};
+              return(
+                <>
+                  <div style={{marginBottom:20,border:`2px solid ${PINK}`,borderRadius:16,overflow:"hidden",boxShadow:`0 2px 12px ${PINK}22`}}>
+                    <div style={{background:PINK,padding:"8px 12px",display:"flex",alignItems:"center",gap:8}}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={WHITE} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                      <span style={{fontSize:13,fontWeight:700,color:WHITE}}>未確認事項</span>
+                      {unresolved.length>0&&<span style={{fontSize:11,padding:"1px 8px",borderRadius:10,background:"rgba(255,255,255,0.25)",color:WHITE,fontWeight:700}}>{unresolved.length}件</span>}
+                      <button onClick={()=>setShowAddForm(!showAddForm)} style={{marginLeft:"auto",background:"rgba(255,255,255,0.2)",border:"1.5px solid rgba(255,255,255,0.5)",borderRadius:8,padding:"3px 10px",cursor:"pointer",fontSize:11,color:WHITE,fontWeight:700}}>＋ 追加</button>
+                    </div>
+                    {showAddForm&&(
+                      <div style={{background:PINK_L,padding:"14px 16px",borderBottom:`1px solid ${PINK}44`}}>
+                        <div style={{marginBottom:10}}><div style={{fontSize:11,fontWeight:700,color:PINK,marginBottom:5}}>タイトル *</div><input style={fInpS} placeholder="未確認事項を入力..." value={newPending.title} onChange={e=>setNewPending({...newPending,title:e.target.value})}/></div>
+                        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:10}}>
+                          <div><div style={{fontSize:11,fontWeight:700,color:PINK,marginBottom:5}}>種別</div><select style={fInpS} value={newPending.type} onChange={e=>setNewPending({...newPending,type:e.target.value})}><option>確認事項</option><option>現地確認</option><option>話し合い</option></select></div>
+                          <div><div style={{fontSize:11,fontWeight:700,color:PINK,marginBottom:5}}>担当</div><select style={fInpS} value={newPending.assignee} onChange={e=>setNewPending({...newPending,assignee:e.target.value})}><option value="夫">👨 夫</option><option value="妻">👩 妻</option><option value="共同">👫 共同</option></select></div>
+                          <div><div style={{fontSize:11,fontWeight:700,color:PINK,marginBottom:5}}>優先度</div><select style={fInpS} value={newPending.priority} onChange={e=>setNewPending({...newPending,priority:e.target.value})}><option>高</option><option>中</option><option>低</option></select></div>
+                        </div>
+                        <div style={{marginBottom:10}}><div style={{fontSize:11,fontWeight:700,color:PINK,marginBottom:5}}>詳細メモ</div><input style={fInpS} placeholder="詳細・背景など（任意）" value={newPending.detail} onChange={e=>setNewPending({...newPending,detail:e.target.value})}/></div>
+                        <div style={{display:"flex",gap:8}}>
+                          <button onClick={addPending} style={{flex:1,background:PINK,color:WHITE,border:"none",padding:"10px",borderRadius:10,fontSize:13,fontWeight:700,cursor:"pointer"}}>追加する</button>
+                          <button onClick={()=>setShowAddForm(false)} style={{background:WHITE,color:GRAY,border:`1px solid ${GRAY_M}`,padding:"10px 16px",borderRadius:10,fontSize:12,cursor:"pointer"}}>キャンセル</button>
+                        </div>
+                      </div>
+                    )}
+                    <div style={{background:WHITE}}>
+                      {unresolved.length===0
+                        ?<div style={{padding:"20px",textAlign:"center",color:GRAY,fontSize:13}}>すべて確認済みです 🎉</div>
+                        :unresolved.map((item,i)=>{
+                          const priColor=item.priority==="高"?PINK:item.priority==="中"?"#F59E0B":GRAY;
+                          const priBg=item.priority==="高"?PINK_L:item.priority==="中"?"#FFFBE6":GRAY_L;
+                          return(
+                            <div key={item.id} onClick={()=>setSelPending(item)} style={{padding:"7px 12px",borderBottom:i<unresolved.length-1?`1px solid ${GRAY_M}`:"none",cursor:"pointer"}} onMouseEnter={e=>e.currentTarget.style.background=GRAY_L} onMouseLeave={e=>e.currentTarget.style.background=WHITE}>
+                              <div style={{display:"flex",alignItems:"center",gap:5,marginBottom:3}}>
+                                <div style={{width:20,height:20,borderRadius:"50%",background:item.assignee==="夫"?TEAL:item.assignee==="妻"?PINK:GRAY,display:"flex",alignItems:"center",justifyContent:"center",fontSize:9,color:WHITE,fontWeight:700}}>{item.assignee==="夫"?"夫":item.assignee==="妻"?"妻":"両"}</div>
+                                <span style={{fontSize:10,padding:"1px 6px",borderRadius:5,background:TEAL_L,color:TEAL,fontWeight:700}}>{item.type}</span>
+                                <span style={{fontSize:10,padding:"1px 6px",borderRadius:5,background:priBg,color:priColor,fontWeight:700}}>{item.priority}優先</span>
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={GRAY} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{marginLeft:"auto"}}><path d="M9 18l6-6-6-6"/></svg>
+                              </div>
+                              <div style={{fontSize:12,fontWeight:700,color:BLACK,lineHeight:1.35,paddingLeft:2}}>{item.title}</div>
+                            </div>
+                          );
+                        })
+                      }
+                    </div>
+                  </div>
+                  {selPending&&(
+                    <div onClick={()=>{setSelPending(null);setEditMode(false);}} style={{position:"fixed",inset:0,background:"rgba(30,45,61,0.5)",zIndex:200,display:"flex",alignItems:"flex-end"}}>
+                      <div onClick={e=>e.stopPropagation()} style={{background:WHITE,borderRadius:"20px 20px 0 0",width:"100%",maxWidth:860,margin:"0 auto",maxHeight:"85vh",overflowY:"auto"}}>
+                        <div style={{background:PINK,padding:"20px 20px 16px",borderRadius:"20px 20px 0 0"}}>
+                          <div style={{width:32,height:3,background:"rgba(255,255,255,0.4)",borderRadius:2,margin:"0 auto 16px"}}/>
+                          <div style={{fontSize:15,fontWeight:700,color:WHITE}}>{selPending.title}</div>
+                          <div style={{fontSize:11,color:"rgba(255,255,255,0.75)",marginTop:3}}>{selPending.type}</div>
+                        </div>
+                        {selPending.detail&&<div style={{margin:"14px 20px 0",background:PINK_L,borderRadius:12,padding:"14px",borderLeft:`3px solid ${PINK}`}}><div style={{fontSize:13,color:BLACK,lineHeight:1.8}}>{selPending.detail}</div></div>}
+                        <div style={{padding:"16px 20px 32px",display:"flex",gap:10}}>
+                          <button onClick={()=>{saveResolved([...resolved,selPending.id]);setSelPending(null);}} style={{flex:1,background:TEAL,color:WHITE,border:"none",padding:"13px",borderRadius:12,fontSize:14,fontWeight:700,cursor:"pointer"}}>✓ 確認済みにする</button>
+                          <button onClick={()=>setSelPending(null)} style={{background:GRAY_L,color:GRAY,border:"none",padding:"13px 20px",borderRadius:12,fontSize:13,cursor:"pointer"}}>閉じる</button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
+            <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>
+              <div style={{width:3,height:16,background:TEAL,borderRadius:2}}/>
+              <span style={{fontSize:14,fontWeight:700,color:BLACK}}>渡航タスク一覧</span>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:14}}>
+              {["夫","妻"].map(p=>{
+                const active=person===p;const c=p==="夫"?TEAL:PINK;const cnt=thisMonthTask(p).length;
+                return(<button key={p} onClick={()=>setPerson(p)} style={{background:active?c:WHITE,border:`1.5px solid ${active?c:GRAY_M}`,borderRadius:10,padding:"8px 12px",cursor:"pointer",display:"flex",alignItems:"center",gap:8,boxShadow:active?`0 2px 8px ${c}44`:"none"}}>
+                  <span style={{fontSize:22}}>{A_EMOJI[p]}</span>
+                  <div style={{textAlign:"left",flex:1}}>
+                    <div style={{fontSize:13,fontWeight:700,color:active?WHITE:BLACK}}>{p}</div>
+                    <div style={{fontSize:10,color:active?"rgba(255,255,255,0.75)":GRAY}}>来月{nextMonthTask(p).length}件</div>
+                  </div>
+                  <div style={{textAlign:"right"}}>
+                    <div style={{fontSize:26,fontWeight:900,color:active?WHITE:c,lineHeight:1}}>{cnt}</div>
+                    <div style={{fontSize:9,color:active?"rgba(255,255,255,0.75)":GRAY}}>今月締切</div>
+                  </div>
+                </button>);
+              })}
+            </div>
+            <div style={{marginBottom:16}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+                <div style={{width:3,height:16,background:PINK,borderRadius:2}}/>
+                <span style={{fontSize:13,fontWeight:700,color:BLACK}}>今月の締切タスク</span>
+                <span style={{fontSize:11,color:GRAY}}>{MONTH_LABEL(THIS_MONTH)}</span>
+              </div>
+              <SourceFilter/>
+              <div style={{background:WHITE,border:`1px solid ${GRAY_M}`,borderRadius:"0 8px 8px 8px",padding:"10px 10px 6px",minHeight:40}}>
+                {applySourceFilter(thisMonthTask(person)).length>0
+                  ?applySourceFilter(thisMonthTask(person)).map(t=><TaskCard key={t.id} task={t}/>)
+                  :<div style={{textAlign:"center",padding:"16px 0",color:GRAY,fontSize:12}}>該当するタスクはありません 🎉</div>}
+              </div>
+            </div>
+            {applySourceFilter(nextMonthTask(person)).length>0&&(
+              <div style={{marginBottom:16}}>
+                <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:8}}>
+                  <div style={{width:3,height:16,background:GRAY_M,borderRadius:2}}/>
+                  <span style={{fontSize:13,fontWeight:700,color:GRAY}}>COMING SOON</span>
+                </div>
+                <div style={{background:WHITE,border:`1px solid ${GRAY_M}`,borderRadius:8,padding:"10px 10px 6px"}}>
+                  {applySourceFilter(nextMonthTask(person)).map(t=><TaskCard key={t.id} task={t} dim={true}/>)}
+                </div>
+              </div>
+            )}
+            <div style={{background:WHITE,borderRadius:14,padding:"18px",border:`1.5px solid ${GRAY_M}`}}>
+              <div style={{fontSize:13,fontWeight:700,color:BLACK,marginBottom:14}}>カテゴリ別進捗</div>
+              {CATS.slice(1).map(cat=>{
+                const cc=CAT_COLORS[cat];
+                const total=[...tasks,...done].filter(t=>t.cat===cat).length;
+                const fin=done.filter(t=>t.cat===cat).length;
+                const pct=total?Math.round(fin/total*100):0;
+                return(<div key={cat} style={{marginBottom:12}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:5}}>
+                    <span style={{fontSize:12,fontWeight:600,color:BLACK}}>{CAT_EMOJI[cat]} {cat}</span>
+                    <span style={{fontSize:11,color:cc,fontWeight:700}}>{fin}/{total}</span>
+                  </div>
+                  <div style={{background:GRAY_M,borderRadius:4,height:6,overflow:"hidden"}}>
+                    <div style={{height:6,width:`${pct}%`,background:cc,borderRadius:4,transition:"width 0.8s"}}/>
+                  </div>
+                </div>);
+              })}
+            </div>
+          </div>
+        )}
+
+        {page==="gantt"&&(
+          <div style={{animation:"slide 0.25s ease"}}>
+            <div style={{fontSize:18,fontWeight:700,color:BLACK,marginBottom:4}}>スケジュール表</div>
+            <div style={{fontSize:12,color:GRAY,marginBottom:16}}>2026年4月〜8月</div>
+            <GanttView/>
+          </div>
+        )}
+
+        {page==="report"&&(
+          <div style={{animation:"slide 0.25s ease"}}>
+            <div style={{background:WHITE,borderRadius:16,padding:"22px 18px",border:`1.5px solid ${GRAY_M}`}}>
+              <div style={{fontSize:18,fontWeight:700,color:BLACK,marginBottom:4}}>完了報告</div>
+              <div style={{fontSize:12,color:GRAY,marginBottom:20}}>スプレッドシートに自動記録されます</div>
+              {[
+                {label:"完了したタスク",node:<select style={sel} value={report.taskId} onChange={e=>setReport({...report,taskId:e.target.value})}><option value="">タスクを選択...</option>{tasks.map(t=><option key={t.id} value={t.id}>{SOURCE_LABEL[t.source||"company"]} [{t.assignee}] {t.title}</option>)}</select>},
+                {label:"完了者",node:<select style={sel} value={report.completedBy} onChange={e=>setReport({...report,completedBy:e.target.value})}>{ASSIGNEES.map(a=><option key={a} value={a}>{A_EMOJI[a]} {a}</option>)}</select>},
+                {label:"コメント",node:<textarea style={inp} placeholder="どのように完了したか..." value={report.comment} onChange={e=>setReport({...report,comment:e.target.value})}/>},
+                {label:"エビデンス",node:<input style={inp} placeholder="予約確認番号、URLなど..." value={report.evidence} onChange={e=>setReport({...report,evidence:e.target.value})}/>},
+              ].map(({label,node})=>(<div key={label} style={{marginBottom:14}}><div style={{fontSize:12,fontWeight:700,color:BLACK,marginBottom:6}}>{label}</div>{node}</div>))}
+              {syncing&&<div style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:TEAL,marginBottom:10}}><div style={{width:14,height:14,border:`2px solid ${TEAL}`,borderTop:"2px solid transparent",borderRadius:"50%",animation:"spin 0.8s linear infinite"}}/>同期中...</div>}
+              <div style={{display:"flex",gap:10,marginTop:6}}>
+                <button onClick={submitReport} style={{flex:1,background:TEAL,color:WHITE,border:"none",padding:"13px",borderRadius:12,fontSize:14,fontWeight:700,cursor:"pointer"}}>✅ 完了報告を送信</button>
+                <button onClick={()=>setPage("home")} style={{background:GRAY_L,color:GRAY,border:"none",padding:"13px 18px",borderRadius:12,fontSize:13,cursor:"pointer"}}>キャンセル</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {page==="history"&&(
+          <div style={{animation:"slide 0.25s ease"}}>
+            <div style={{fontSize:18,fontWeight:700,color:BLACK,marginBottom:4}}>完了履歴</div>
+            <div style={{fontSize:12,color:GRAY,marginBottom:16}}>{done.length}件完了済み</div>
+            {done.length===0
+              ?<div style={{background:WHITE,borderRadius:14,padding:"40px",textAlign:"center",border:`1.5px solid ${GRAY_M}`}}><div style={{fontSize:36,marginBottom:8}}>📭</div><div style={{fontSize:14,fontWeight:700,color:BLACK}}>まだ完了タスクはありません</div></div>
+              :[...done].reverse().map((t,i)=>(
+                <div key={i} style={{background:WHITE,borderRadius:14,padding:"14px 16px",marginBottom:10,border:`1.5px solid ${GRAY_M}`,borderLeft:`4px solid ${TEAL}`}}>
+                  <div style={{fontSize:13,fontWeight:700,color:BLACK,marginBottom:6}}><span style={{color:TEAL}}>✓</span> {CAT_EMOJI[t.cat]} {t.title}</div>
+                  <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                    <SourceBadge source={t.source||"company"}/>
+                    <span style={{fontSize:11,padding:"2px 8px",borderRadius:6,background:TEAL_L,color:TEAL,fontWeight:700}}>{A_EMOJI[t.completedBy]} {t.completedBy}が完了</span>
+                  </div>
+                  {t.comment&&<div style={{fontSize:12,color:GRAY,marginTop:7}}>💬 {t.comment}</div>}
+                  {t.evidence&&<div style={{fontSize:12,color:GRAY,marginTop:4}}>📎 {t.evidence}</div>}
+                </div>
+              ))
+            }
+          </div>
+        )}
+
+        {page==="add"&&(
+          <div style={{animation:"slide 0.25s ease"}}>
+            <div style={{background:WHITE,borderRadius:16,padding:"22px 18px",border:`1.5px solid ${GRAY_M}`}}>
+              <div style={{fontSize:18,fontWeight:700,color:BLACK,marginBottom:20}}>タスク追加</div>
+              <div style={{marginBottom:14}}><div style={{fontSize:12,fontWeight:700,color:BLACK,marginBottom:6}}>タスク名 *</div><input style={inp} placeholder="タスクを入力..." value={newTask.title} onChange={e=>setNewTask({...newTask,title:e.target.value})}/></div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14}}>
+                {[
+                  {label:"出所",node:<select style={sel} value={newTask.source} onChange={e=>setNewTask({...newTask,source:e.target.value})}><option value="company">🏢 会社PDF</option><option value="personal">🏠 個人追加</option></select>},
+                  {label:"カテゴリ",node:<select style={sel} value={newTask.cat} onChange={e=>setNewTask({...newTask,cat:e.target.value})}>{CATS.slice(1).map(c=><option key={c}>{c}</option>)}</select>},
+                  {label:"担当者",node:<select style={sel} value={newTask.assignee} onChange={e=>setNewTask({...newTask,assignee:e.target.value})}>{ASSIGNEES.map(a=><option key={a}>{a}</option>)}</select>},
+                  {label:"優先度",node:<select style={sel} value={newTask.priority} onChange={e=>setNewTask({...newTask,priority:e.target.value})}>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select>},
+                  {label:"期限 (YYYY-MM) *",node:<input style={inp} placeholder="2026-06" value={newTask.due} onChange={e=>setNewTask({...newTask,due:e.target.value})}/>},
+                  {label:"ガント開始月",node:<input style={inp} placeholder="2026-05" value={newTask.ganttStart} onChange={e=>setNewTask({...newTask,ganttStart:e.target.value})}/>},
+                ].map(({label,node})=>(<div key={label}><div style={{fontSize:12,fontWeight:700,color:BLACK,marginBottom:6}}>{label}</div>{node}</div>))}
+              </div>
+              <div style={{marginBottom:20}}><div style={{fontSize:12,fontWeight:700,color:BLACK,marginBottom:6}}>メモ</div><textarea style={inp} value={newTask.memo} onChange={e=>setNewTask({...newTask,memo:e.target.value})}/></div>
+              <div style={{display:"flex",gap:10}}>
+                <button onClick={addTask} style={{flex:1,background:PINK,color:WHITE,border:"none",padding:"13px",borderRadius:12,fontSize:14,fontWeight:700,cursor:"pointer"}}>＋ タスクを追加</button>
+                <button onClick={()=>setPage("home")} style={{background:GRAY_L,color:GRAY,border:"none",padding:"13px 18px",borderRadius:12,fontSize:13,cursor:"pointer"}}>キャンセル</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {selTask&&(
+          <div onClick={()=>setSelTask(null)} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.4)",zIndex:200,display:"flex",alignItems:"flex-end"}}>
+            <div onClick={e=>e.stopPropagation()} style={{background:WHITE,borderRadius:"24px 24px 0 0",padding:"20px 20px 40px",width:"100%",maxWidth:860,margin:"0 auto",maxHeight:"80vh",overflowY:"auto"}}>
+              <div style={{width:36,height:4,background:GRAY_M,borderRadius:2,margin:"0 auto 20px"}}/>
+              <div style={{fontSize:16,fontWeight:700,color:BLACK,marginBottom:14}}>{CAT_EMOJI[selTask.cat]} {selTask.title}</div>
+              {selTask.memo&&(
+                <div style={{background:CAT_COLORS[selTask.cat]===TEAL?TEAL_L:PINK_L,borderRadius:12,padding:"14px 16px",marginBottom:20,borderLeft:`3px solid ${CAT_COLORS[selTask.cat]||TEAL}`}}>
+                  <div style={{fontSize:13,color:BLACK,lineHeight:1.8,whiteSpace:"pre-line"}}>{selTask.memo}</div>
+                </div>
+              )}
+              {selTask.ref&&(
+                <div style={{margin:"0 0 16px",background:YELLOW_L,borderRadius:12,padding:"12px 14px",borderLeft:`3px solid ${YELLOW}`}}>
+                  <div style={{fontSize:11,fontWeight:700,color:"#997700",marginBottom:2}}>引用</div>
+                  <div style={{fontSize:12,color:"#664400"}}>{selTask.ref}</div>
+                </div>
+              )}
+              <div style={{display:"flex",gap:10}}>
+                <button onClick={()=>{setReport({...report,taskId:String(selTask.id)});setSelTask(null);setPage("report");}} style={{flex:1,background:CAT_COLORS[selTask.cat]||TEAL,color:WHITE,border:"none",padding:"13px",borderRadius:12,fontSize:14,fontWeight:700,cursor:"pointer"}}>✅ 完了報告へ</button>
+                <button onClick={()=>setSelTask(null)} style={{background:GRAY_L,color:GRAY,border:"none",padding:"13px 20px",borderRadius:12,fontSize:13,cursor:"pointer"}}>閉じる</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div style={{position:"fixed",bottom:0,left:0,right:0,background:WHITE,borderTop:`1px solid ${GRAY_M}`,padding:"6px 16px 20px",zIndex:100}}>
+        <div style={{maxWidth:860,margin:"0 auto",display:"flex"}}>
+          <NavBtn id="home" icon="🏠" label="ホーム"/>
+          <NavBtn id="gantt" icon="📊" label="スケジュール"/>
+          <NavBtn id="report" icon="✅" label="完了報告"/>
+          <NavBtn id="history" icon="📜" label="履歴"/>
+          <NavBtn id="add" icon="➕" label="追加"/>
+        </div>
+      </div>
+
+      {toast&&(
+        <div style={{position:"fixed",bottom:90,right:16,background:toast.type==="err"?PINK:TEAL,color:WHITE,padding:"12px 16px",borderRadius:12,fontSize:13,fontWeight:700,maxWidth:300,zIndex:999,animation:"toast 0.3s ease"}}>
+          {toast.msg}
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.render(<App/>, document.getElementById('root'));
+</script>
+</body>
+</html>
